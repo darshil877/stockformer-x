@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Stockformer-X</title>
+  <meta name="description" content="A leak-free, zero-cost re-test of a wavelet + attention stock-selection model on Indian equities.">
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+</head>
+<body>
+
+<nav>
+  <div class="wrap">
+    <b>Stockformer-X</b>
+    <a href="#signal">Signal</a>
+    <a href="#backtest">Backtest</a>
+    <a href="#factors">Factors</a>
+    <a href="#ablation">Ablation</a>
+    <a href="#method">Method</a>
+    <a href="#limits">Limitations</a>
+  </div>
+</nav>
+
+<header class="hero">
+  <div class="wrap">
+    <p class="eyebrow">Research replication · NSE India · zero-cost stack</p>
+    <h1>Stockformer-X</h1>
+    <p class="lead">A leak-free, honestly tested upgrade of the Stockformer paper (wavelet transform + multi-task self-attention), re-run on Indian equities with free data, free GPUs and no paid APIs.</p>
+    <div class="tiles" id="tiles"></div>
+    <div class="card finding" id="finding"><p class="muted">Loading results…</p></div>
+  </div>
+</header>
+
+<main class="wrap">
+
+  <section id="signal">
+    <h2>1. Does any model predict tomorrow's winners?</h2>
+    <p class="sub">Daily RankIC is the correlation between a model's ranking of stocks and their actual next-day ranking. Real-world values are tiny: 0.01 is a meaningful signal. A t-stat above 2 means it's unlikely to be luck.</p>
+    <div class="card">
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>Model</th><th>Mean daily RankIC</th><th>t-stat</th><th>Days positive</th><th>Windows positive</th></tr></thead>
+          <tbody id="sumBody"></tbody>
+        </table>
+      </div>
+      <p class="note">CLOSE1 was picked after looking at the test data, so it is a hindsight reference, not a fair competitor. The IC-filter composite chooses its factors from training days only.</p>
+    </div>
+    <div class="grid2">
+      <div class="card">
+        <h3>Cumulative daily RankIC</h3>
+        <p class="sub small">A steadily rising line means a persistent signal. Click a name in the legend to hide it.</p>
+        <div class="chart-box"><canvas id="chartCum"></canvas></div>
+      </div>
+      <div class="card">
+        <h3>Per-window RankIC</h3>
+        <div class="controls"><label for="winModel">Model</label><select id="winModel"></select></div>
+        <div class="chart-box"><canvas id="chartWin"></canvas></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="backtest">
+    <h2>2. Can you make money from it?</h2>
+    <p class="sub">A TopK-Dropout portfolio: hold the best-ranked stocks, swap the worst, rebalance on a schedule. Dashed lines are buy-and-hold benchmarks. Equity starts at 1.0.</p>
+    <div class="card">
+      <div class="controls">
+        <div class="seg" id="modeSeg">
+          <button data-mode="gross">Before costs</button>
+          <button data-mode="net" class="on">After costs</button>
+        </div>
+        <span class="muted small">Showing the "hold 30 / swap 6 / every 5 days" rule</span>
+      </div>
+      <div class="chart-box tall"><canvas id="chartEq"></canvas></div>
+    </div>
+    <div class="card">
+      <h3>All strategy and rule combinations</h3>
+      <div class="controls"><label for="ruleFilter">Trading rule</label><select id="ruleFilter"></select><span class="muted small">Click a column header to sort. Green = beats equal-weight after costs.</span></div>
+      <div class="table-wrap"><table><thead id="stratHead"></thead><tbody id="stratBody"></tbody></table></div>
+    </div>
+  </section>
+
+  <section id="factors">
+    <h2>3. What does the signal look like?</h2>
+    <p class="sub">How often each factor ranked in the top 10 of the training windows, out of 28.</p>
+    <div class="grid2">
+      <div class="card"><div class="chart-box"><canvas id="chartFac"></canvas></div></div>
+      <div class="card">
+        <h3>Reading the factors</h3>
+        <p><code>OPEN0</code>, <code>LOW0</code>, <code>VWAP0</code> and <code>CLOSE1</code> all describe today's price action relative to today's close: how far the stock fell or rose during the day. The model-free finding is a classic <b>short-term reversal</b>: stocks that sold off tend to bounce over the next day or two.</p>
+        <p>The effect is real (t above 4 for a single factor) but small, and it fades within about 5 days.</p>
+      </div>
+    </div>
+  </section>
+
+  <section id="ablation">
+    <h2>4. Which parts of the architecture matter?</h2>
+    <p class="sub">The paper's own ablation question, repeated on our data. Each bar is one training run (28 windows). The dashed band is how much the <i>same</i> model moves just from a different random seed.</p>
+    <div class="grid2">
+      <div class="card"><div class="chart-box"><canvas id="chartAbl"></canvas></div></div>
+      <div class="card">
+        <h3>What it means</h3>
+        <p id="ablText"></p>
+        <div class="table-wrap"><table><thead><tr><th>Variant</th><th>RankIC</th><th>RankICIR</th></tr></thead><tbody id="ablBody"></tbody></table></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="method">
+    <h2>How it was built</h2>
+    <div class="grid3">
+      <div class="card"><h3>Data</h3><p>Daily prices for NSE stocks from 2015 to 2026, adjusted for splits and dividends, downloaded free with <code>yfinance</code>. Late-listed stocks enter only after 60 days of history.</p></div>
+      <div class="card"><h3>Features</h3><p>360 Alpha360-style price-volume ratios (6 groups × 60 lags), z-scored across stocks each day. Target: next-day return minus the market average.</p></div>
+      <div class="card"><h3>Models</h3><p>Stockformer-X (causal learnable wavelet, temporal attention, dilated causal convolution, stock attention with Laplacian graph encoding, fusion decoder, multi-task heads), LightGBM, Ridge, and an IC-filter composite.</p></div>
+      <div class="card"><h3>Evaluation</h3><p>28 walk-forward windows (486 train, 81 validation, 81 test days, with 3-day gaps), RankIC with Newey-West t-stats, and a cost-aware backtest.</p></div>
+      <div class="card"><h3>Upgrades over the paper</h3><p>Causal wavelet (no future leakage), factor selection on training days only, validation-chosen head blend, transaction costs, a larger universe, and multi-seed noise estimates.</p></div>
+      <div class="card"><h3>Cost</h3><p>₹0. Free data, free Kaggle GPU, open-source libraries, no paid APIs and no LLMs.</p></div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <h2>Limitations</h2>
+    <div class="card">
+      <ul>
+        <li><b>Survivorship bias.</b> The stock list is today's large and mid caps, so every number (including the equal-weight benchmark) is flattered.</li>
+        <li><b>Proxy inputs.</b> Yahoo has no VWAP, so a typical-price proxy (high + low + close) / 3 is used. Industry and market-cap neutralisation from the paper was not applied.</li>
+        <li><b>Execution model.</b> Signals use the day's close and trades fill at the next close. Costs are a flat per-side rate, with no market impact or exact tax slabs.</li>
+        <li><b>Ablation noise.</b> Each variant is a single run. The seed spread shows differences of that size are luck, so only larger effects would be detectable.</li>
+        <li><b>Selection effects.</b> Several trading rules were tested, so the best row is optimistic. The factor CLOSE1 was chosen with hindsight and is shown only as a reference.</li>
+        <li><b>Data terms.</b> Yahoo Finance data is for research and personal use. This is not investment advice.</li>
+      </ul>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">Built with Python, PyTorch, LightGBM and Chart.js · Free data via yfinance · Based on "Stockformer: A Price-Volume Factor Stock Selection Model Based on Wavelet Transform and Multi-Task Self-Attention Networks" (Ma, Xue, Lu, Chen, 2024)</div>
+</footer>
+
+<script src="app.js"></script>
+</body>
+</html>

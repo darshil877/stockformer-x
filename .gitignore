@@ -1,0 +1,5 @@
+venv/
+/data/
+/kaggle_upload/
+__pycache__/
+*.pyc
