@@ -84,7 +84,7 @@ function renderHero(D) {
     averages ${sx.rank_ic.toFixed(4)}, statistically indistinguishable from LightGBM (${lg.rank_ic.toFixed(4)}).</p>
     <p>After ${M.cost_per_side.toFixed(2)}% cost per side, <b>${beat} of ${strat.length}</b> strategy and rule combinations
     beat equal-weight holding (${eq.net.toFixed(1)}%/yr). The best was ${best.model}, ${best.rule}, at ${best.net.toFixed(1)}%/yr.
-    The Nifty 50 price index returned ${nf.net.toFixed(1)}%/yr. Gaps of a few points a year are within statistical noise.</p>`;
+    The Nifty 50 price index returned ${nf.net.toFixed(1)}%/yr. Paired tests against equal-weight (Newey-West) found no strategy significantly ahead after costs, and six of ten tested rules significantly behind.</p>`;
 }
 
 /* ---------- signal ---------- */
