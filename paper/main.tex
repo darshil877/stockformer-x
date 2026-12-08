@@ -1,0 +1,255 @@
+\documentclass[conference]{IEEEtran}
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{textcomp}
+\usepackage{url}
+\usepackage{xcolor}
+
+\begin{document}
+
+\title{Stockformer-X: A Leak-Free Re-evaluation of Wavelet and Self-Attention Stock Selection on Indian Equities}
+
+\author{\IEEEauthorblockN{Darshil Singh}
+\IEEEauthorblockA{SRMIST ktr campus, CINTEL department btech cse with specialization in software engineering,email-ds4177@srmist.edu.in
+Email: darshil16283@gmail.com}}
+
+\maketitle
+
+\begin{abstract}
+Stockformer, a wavelet-decomposed multi-task self-attention network, was reported to outperform ten baselines on Chinese A-shares. We re-evaluate the approach on 105 Indian (NSE) stocks from 2015 to 2026 using only free data and free compute, under a stricter protocol: a causal learnable wavelet layer, factor selection on training days only, output selection on validation days, 28 walk-forward windows (2,268 out-of-sample days), transaction costs and multiple random seeds. We find a real but small short-term reversal signal (single-factor daily RankIC 0.016, $t=4.7$) and a training-only factor composite that captures part of it (RankIC 0.011, $t=3.2$). The network averages about 0.003 RankIC over three seeds, statistically indistinguishable from LightGBM (0.006), and seed-to-seed variation (0.007) exceeds every ablation effect. After 0.15\% cost per side, no strategy beats an equal-weight portfolio of the same stocks, and six of ten tested strategy-rule combinations trail it significantly. The original claims did not replicate in this setting.
+\end{abstract}
+
+\begin{IEEEkeywords}
+stock selection, wavelet transform, self-attention, walk-forward validation, short-term reversal, backtesting
+\end{IEEEkeywords}
+
+\section{Introduction}
+Cross-sectional stock selection ranks stocks by a model's predicted next-day return and holds the top of the ranking. Stockformer~\cite{stockformer} combines 360 price-volume factors (Alpha360), a discrete wavelet transform that splits returns into low- and high-frequency parts, a dual-frequency spatiotemporal encoder with graph embeddings, and multi-task heads for return and direction. It reports a mean IC of 0.029, a directional accuracy of 57.46\% and large backtest returns on CSI 300 stocks.
+
+We ask whether these gains survive a protocol designed to remove look-ahead and selection effects, on a different market, with realistic costs. Our contributions are:
+\begin{itemize}
+\item a zero-cost, reproducible pipeline (free data, free GPU, no paid APIs or LLMs);
+\item leak-free upgrades: a causal learnable wavelet, training-window factor selection and validation-based head blending;
+\item a 28-window walk-forward evaluation with Newey-West significance tests, an ablation study with seed noise and a cost-aware backtest;
+\item an honest negative result: the architecture adds no measurable signal over a simple composite or gradient boosting.
+\end{itemize}
+
+\section{Related Work}
+Factor-based stock selection scores stocks with hand-built price-volume or fundamental characteristics. Alpha360 supplies 360 such lagged ratios. Deep models such as LSTMs and attention networks~\cite{vaswani} are used to combine them, and gradient-boosted trees~\cite{lightgbm} are a standard strong baseline. Stockformer~\cite{stockformer} adds wavelet decomposition and graph embeddings. Separately, the short-term reversal effect, in which recent losers tend to outperform recent winners over the following days or weeks, is well documented~\cite{jegadeesh,lehmann}. Our results suggest that this effect is the main learnable signal in our data.
+
+\section{Data and Features}
+\subsection{Data}
+We use daily Open, High, Low, Close and Volume for 105 NSE stocks from Yahoo Finance (via \texttt{yfinance}), adjusted for splits and dividends, from 2015-03-31 to 2026-12-04. Yahoo provides no VWAP, so a typical-price proxy $(H+L+C)/3$ is used. A stock enters the tradable universe only after 60 days of history, so 97 to 105 stocks are valid on any day.
+
+\subsection{Features}
+Following Alpha360, six groups of 60 lagged ratios give 360 features. For price series $S\in\{O,H,L,C,\mathrm{VWAP}\}$ and lag $k=0,\dots,59$,
+\begin{equation}
+f^{S}_{k}(t)=\frac{S_{t-k}}{C_t},\qquad f^{V}_{k}(t)=\frac{V_{t-k}}{V_t+10^{-12}}.
+\end{equation}
+Ratios are clipped to $[0,10]$, z-scored across stocks on each day, and clipped to $\pm3$. Using only same-day cross-sectional statistics avoids look-ahead.
+
+\subsection{Target}
+The label for stock $i$ is the return from the close of day $t+1$ to the close of day $t+2$, minus that day's cross-sectional mean:
+\begin{equation}
+y_{i,t}=\frac{C_{i,t+2}}{C_{i,t+1}}-1-\frac{1}{N_t}\sum_{j}\Big(\frac{C_{j,t+2}}{C_{j,t+1}}-1\Big).
+\end{equation}
+The signal is computed at the close of day $t$ and traded one day later.
+
+\section{Methodology}
+\subsection{Evaluation Protocol}
+We use walk-forward windows of 486 training, 81 validation and 81 test days, with 3-day gaps between segments (labels look 2 to 3 days ahead), advanced by 81 days. This gives 28 windows with test periods from 2017-07-27 to 2026-09-30 (2,268 days). The main metric is the daily RankIC,
+\begin{equation}
+\mathrm{RankIC}_t=\rho\big(\mathrm{rank}(\hat{y}_{\cdot,t}),\,\mathrm{rank}(y_{\cdot,t})\big),
+\end{equation}
+the Pearson correlation of cross-sectional ranks. We report its mean and a Newey-West $t$-statistic (5 lags). Model comparisons use paired daily differences.
+
+\subsection{Baselines}
+\textbf{LightGBM:} 500 trees, learning rate 0.03, 31 leaves, early stopping on validation days. \textbf{Ridge:} regularisation strength chosen from $10^2$ to $10^5$ on validation days. \textbf{IC-filter composite:} in each window, every factor is scored by its ICIR on training days only; the top $K$ by absolute ICIR ($K\in\{1,5,10,20,50\}$, chosen on validation days) are combined with signed ICIR weights. \textbf{CLOSE1 (hindsight):} a single factor chosen after seeing test results, shown as a reference rather than a fair competitor.
+
+\subsection{Stockformer-X}
+The model reads 20 days of history and predicts two days ahead.
+
+\textit{Causal learnable wavelet.} The return series $r_t$ is split by two length-8 filters applied only to past values,
+\begin{equation}
+l_t=\sum_{j=0}^{7}a_j\,r_{t-j},\qquad h_t=\sum_{j=0}^{7}b_j\,r_{t-j},
+\end{equation}
+initialised from the Daubechies-4 filters~\cite{daubechies} and trained end to end. Unlike a transform of the whole series, no output depends on future days.
+
+\textit{Encoder.} The low-frequency stream goes through temporal self-attention and the high-frequency stream through dilated causal convolution (kernel 2, dilations 1 and 2). In each of two layers, stocks then attend to each other with two added embeddings: a Laplacian positional encoding of the stock-correlation graph (16 eigenvectors, built from training-day returns only) and a learned embedding of the trading-day index modulo 252.
+
+\textit{Decoder.} A fusion attention block uses the low-frequency stream as the query. Four heads predict return and direction for the full and low-frequency (two-day mean) targets. The loss is
+\begin{equation}
+\mathcal{L}=\mathcal{L}_{\mathrm{MAE}}+\lambda\,\mathcal{L}_{\mathrm{BCE}},\qquad \lambda=2,
+\end{equation}
+as in the original paper.
+
+\textit{Training.} The model uses 64 dimensions, 4 heads, dropout 0.2, Adam (learning rate $10^{-3}$), batch size 16, at most 30 epochs with early stopping, and receives the top 20 factors selected on training days. The final score is a blend of the return and direction heads, with the blend weight chosen on validation days. Training uses a free Kaggle GPU (about 20 minutes for all 28 windows).
+
+\subsection{Backtest}
+We simulate TopK-Dropout portfolios, denoted $(K,N,f)$: hold $K$ stocks, replace the $N$ lowest-ranked at each rebalance, rebalance every $f$ days. Costs are swept from 0\% to 0.15\% per side. Benchmarks are an equal-weight buy-and-hold portfolio of all 105 stocks and the Nifty 50 price index. The risk-free rate for the Sharpe ratio is 6.5\%.
+
+\section{Results}
+\subsection{Signal Quality}
+Table~\ref{tab:signal} and Fig.~\ref{fig:cum} show the daily RankIC of each model. Every model except Ridge has a signal distinguishable from zero, and the training-only composite is the strongest honest one. Table~\ref{tab:paired} shows that no pairwise difference is significant.
+
+\begin{table}[t]
+\centering
+\caption{Out-of-sample daily RankIC (2,268 days)}
+\label{tab:signal}
+\footnotesize
+\begin{tabular}{lccc}
+\toprule
+Model & RankIC & $t$-stat & Days $>0$\\
+\midrule
+CLOSE1 (hindsight) & 0.0162 & 4.7 & 56\%\\
+IC-filter composite & 0.0107 & 3.2 & 53\%\\
+LightGBM & 0.0059 & 2.3 & 52\%\\
+Stockformer-X ($k{=}20$) & 0.0055 & 1.9 & 52\%\\
+Ridge & 0.0043 & 1.4 & 52\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\centering
+\caption{Paired daily RankIC differences (first minus second)}
+\label{tab:paired}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Comparison & Difference & $t$-stat\\
+\midrule
+Stockformer-X $-$ LightGBM & $-0.0004$ & $-0.1$\\
+Stockformer-X $-$ composite & $-0.0051$ & $-1.2$\\
+Composite $-$ LightGBM & $+0.0048$ & $+1.6$\\
+Composite $-$ Ridge & $+0.0064$ & $+1.9$\\
+CLOSE1 $-$ composite & $+0.0056$ & $+1.8$\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_cum_ic.pdf}
+\caption{Cumulative daily RankIC over the 2,268 test days. A steadily rising line indicates a persistent signal.}
+\label{fig:cum}
+\end{figure}
+
+The factors most often ranked in the top 10 on training days (OPEN0, LOW0, VWAP0 and CLOSE1) describe how far a stock moved during the day relative to its close. This is a short-term reversal: stocks that sold off tend to rebound over the next one to two days. The effect fades by about five days, where single-factor $t$-statistics fall below 2. A 30-stock pilot using all 360 features gave the same ordering (window-average RankIC 0.0014 for Stockformer-X and 0.0022 for LightGBM).
+
+\subsection{Ablation and Seed Noise}
+Table~\ref{tab:abl} and Fig.~\ref{fig:abl} give the 28-window average RankIC of each variant (one run each). The identical full model ranges from $-0.0014$ to $0.0059$ across three seeds (mean 0.0034, spread 0.0073). Every variant lies inside this range, so no component shows a measurable effect. The original paper reports that removing any component lowers IC; we could not reproduce this, and a single run per variant cannot detect effects smaller than the seed spread.
+
+\begin{table}[t]
+\centering
+\caption{Ablation: 28-window average, one run per variant}
+\label{tab:abl}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Variant & RankIC & RankICIR\\
+\midrule
+Full model, seed 0 & 0.0056 & 0.0400\\
+Full model, seed 1 & $-0.0014$ & $-0.0093$\\
+Full model, seed 2 & 0.0059 & 0.0402\\
+w/o wavelet & 0.0022 & 0.0133\\
+Fixed (non-learnable) wavelet & 0.0040 & 0.0271\\
+w/o temporal modules & 0.0062 & 0.0437\\
+w/o graph and slot embeddings & 0.0032 & 0.0205\\
+w/o fusion attention & 0.0058 & 0.0373\\
+Return head only & 0.0046 & 0.0338\\
+Direction head only & 0.0054 & 0.0350\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_ablation.pdf}
+\caption{Ablation results. The shaded band is the spread of the same full model across three random seeds.}
+\label{fig:abl}
+\end{figure}
+
+\subsection{Backtest}
+Table~\ref{tab:bt} lists annualised returns after 0.15\% cost per side. Before costs, strategies earned 15\% to 25\% per year. Holding 10 stocks and trading daily turns over about 40\% of the portfolio per day, so costs consume most of the gross edge; larger portfolios rebalanced every five days cut turnover to about 8\% per day. The equal-weight benchmark earned 18.5\% per year (volatility 17.4\%, Sharpe 0.69, maximum drawdown 38.0\%) and the Nifty 50 price index 9.4\% (Sharpe 0.24).
+
+\begin{table}[t]
+\centering
+\caption{Annualised return (\%) after 0.15\% cost per side, by rule $(K,N,f)$}
+\label{tab:bt}
+\footnotesize
+\begin{tabular}{lcccc}
+\toprule
+Model & (10,2,1) & (20,2,1) & (20,6,5) & (30,6,5)\\
+\midrule
+IC-filter composite & 4.0 & 11.0 & 10.2 & 12.9\\
+LightGBM & 7.7 & 11.9 & 13.0 & 14.8\\
+Ridge & 6.0 & 13.8 & 16.9 & 18.5\\
+Stockformer-X & 1.6 & 11.0 & 12.4 & 12.9\\
+CLOSE1 (hindsight) & 4.6 & 10.2 & 17.4 & 16.9\\
+\midrule
+Equal-weight 105 & \multicolumn{4}{c}{18.5 (Sharpe 0.69)}\\
+Nifty 50 (price) & \multicolumn{4}{c}{9.4 (Sharpe 0.24)}\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/fig_equity.pdf}
+\caption{Growth of 1.0 after 0.15\% cost per side for the $(30,6,5)$ rule, with buy-and-hold benchmarks (dashed).}
+\label{fig:eq}
+\end{figure}
+
+Table~\ref{tab:excess} tests the daily net returns against equal-weight holding with Newey-West $t$-statistics. No strategy is significantly ahead, and six of ten are significantly behind.
+
+\begin{table}[t]
+\centering
+\caption{Excess return over equal-weight (\% per year, $t$-stat) after 0.15\% cost}
+\label{tab:excess}
+\footnotesize
+\begin{tabular}{lcc}
+\toprule
+Model & (20,2,1) & (30,6,5)\\
+\midrule
+IC-filter composite & $-6.3$ ($-2.4$) & $-4.7$ ($-2.5$)\\
+LightGBM & $-5.3$ ($-2.3$) & $-2.5$ ($-1.5$)\\
+Ridge & $-3.3$ ($-1.3$) & $+0.3$ ($+0.2$)\\
+Stockformer-X & $-6.8$ ($-3.1$) & $-4.9$ ($-2.6$)\\
+CLOSE1 (hindsight) & $-6.7$ ($-3.0$) & $-0.7$ ($-0.4$)\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Discussion}
+We cannot attribute the difference from the original results to a single cause without the authors' full pipeline, but several factors differ. First, the original applies the wavelet transform to return matrices and filters factors using IC computed on dates that overlap its test windows; we removed both choices and cannot confirm they affected its numbers. Second, the Chinese A-share market has a large retail share and may carry more short-horizon predictability than liquid Indian stocks. Third, each window has only about 50,000 stock-days of training data, which favours simple models. Fourth, seed-to-seed variation, which we found to exceed every architectural effect, is not reported in the original. Fifth, headline backtest returns over three-month windows with five stocks are highly variable.
+
+The one robust finding is the short-term reversal. A composite that selects factors on training days alone captures part of it ($t=3.2$) with no hindsight, but a signal of this size does not survive realistic Indian trading costs at daily turnover.
+
+\section{Limitations}
+\begin{itemize}
+\item \textit{Survivorship bias:} the stock list is today's large and mid caps, which flatters every number including the benchmark.
+\item \textit{Proxy and omitted inputs:} VWAP is a proxy, and the original's industry and market-cap neutralisation was not applied. The graph embedding uses a Laplacian encoding instead of Struc2Vec, and the time-slot embedding omits the temporal-graph initialisation.
+\item \textit{Execution model:} flat per-side costs, no market impact, fills at the next close, and no exact tax slabs.
+\item \textit{Selection effects:} several trading rules were tried, so the best row is optimistic; CLOSE1 was chosen with hindsight.
+\item \textit{Ablation power:} one run per variant and three seeds for the full model only; hyperparameters ($k=20$, 64 dimensions) were not tuned.
+\item \textit{Benchmarks:} the Nifty 50 series excludes dividends, and the equal-weight benchmark pays no rebalancing costs.
+\item \textit{Horizon:} only next-day prediction was tested.
+\end{itemize}
+
+\section{Conclusion and Future Work}
+Under a leak-free protocol on Indian equities, a wavelet and self-attention network performs like gradient boosting and below a simple training-window factor composite, and no tested strategy beats equal-weight holding after costs. Future work includes longer horizons (5 to 10 days) where costs matter less, point-in-time index constituents, a larger universe, industry and size neutralisation, more seeds and hyperparameter search. Code, results and an interactive dashboard are available at \url{https://github.com/darshil877/stockformer-x} and \url{https://stockformer-x.webcraftstudio.workers.dev/}.
+
+\begin{thebibliography}{00}
+\bibitem{stockformer} B. Ma, Y. Xue, Y. Lu, and J. Chen, ``Stockformer: A price-volume factor stock selection model based on wavelet transform and multi-task self-attention networks,'' arXiv:2401.06139, 2024.
+\bibitem{jegadeesh} N. Jegadeesh, ``Evidence of predictable behavior of security returns,'' \textit{J. Finance}, vol. 45, no. 3, pp. 881--898, 1990.
+\bibitem{lehmann} B. N. Lehmann, ``Fads, martingales, and market efficiency,'' \textit{Q. J. Econ.}, vol. 105, no. 1, pp. 1--28, 1990.
+\bibitem{newey} W. K. Newey and K. D. West, ``A simple, positive semi-definite, heteroskedasticity and autocorrelation consistent covariance matrix,'' \textit{Econometrica}, vol. 55, no. 3, pp. 703--708, 1987.
+\bibitem{lightgbm} G. Ke \textit{et al.}, ``LightGBM: A highly efficient gradient boosting decision tree,'' in \textit{Proc. NeurIPS}, vol. 30, 2017.
+\bibitem{vaswani} A. Vaswani \textit{et al.}, ``Attention is all you need,'' in \textit{Proc. NeurIPS}, vol. 30, 2017.
+\bibitem{daubechies} I. Daubechies, \textit{Ten Lectures on Wavelets}. Philadelphia, PA, USA: SIAM, 1992.
+\end{thebibliography}
+
+\end{document}
